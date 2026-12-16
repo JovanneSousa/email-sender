@@ -33,7 +33,7 @@ spring:
     password: ${RABBIT_PASS}
     virtual-host: ${RABBIT_VH}
     ssl:
-      enabled: true
+      enabled: false
 rabbit:
   host: ${RABBIT_HOST}
   port: ${RABBIT_PORT}
@@ -51,8 +51,17 @@ rabbit:
   email-routing-key: ${EMAIL_ROUTING_KEY}
   email-retry-routing-key: ${EMAIL_RETRY_ROUTING_KEY}
   email-dlq-routing-key: ${EMAIL_DLQ_ROUTING_KEY}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
 server:
-  port: 8080
+  port: 8083
+mail:
+  provider: ${MAIL_PROVIDER}
 resend:
   api:
     domain: ${DOMAIN_USER}

@@ -8,12 +8,16 @@ import com.resend.services.emails.model.CreateEmailOptions;
 import com.resend.services.emails.model.CreateEmailResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
-@Primary
+@ConditionalOnProperty(
+        name = "mail.provider",
+        havingValue = "resend"
+)
 public class ResendService implements IEmailService {
     private final String fromDomain;
     private final Resend resend;
