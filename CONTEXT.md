@@ -34,16 +34,18 @@ Atua como o **gateway único de envio de e-mails do ecossistema**, abstraindo o 
 
 | Pacote | Responsabilidade | Arquivos Atuais (`preview`) |
 | :--- | :--- | :--- |
-| `domain/entities` | Modelos de domínio e entidades JPA | `EmailEvent` (record), `EmailSendLog` (`tb_email_log`) |
-| `domain/enums` | Enums de domínio | `EmailStatus` (`SUCCESS`, `DELIVERED`, `FAILED`, `COMPLAINED`, `RETRYING`) |
+| `domain/entities` | Modelos de domínio e entidades JPA | `EmailEvent` (record), `EmailMessage` (`tb_email_messages`), `EmailMessageEvent` (`tb_email_events`) |
+| `domain/enums` | Enums de domínio | `EmailStatus` (`QUEUED`, `RETRYING`, `SENT`, `DELIVERED`, `BOUNCED`, `COMPLAINED`, `FAILED`, `SUPPRESSED`) |
 | `domain/exceptions` | Exceções de domínio | `EmailSendException`, `NonRetryableEmailException` |
-| `domain/interfaces` | Portas/contratos de domínio | `IEmailService`, `IEmailLogRepository` |
+| `domain/interfaces` | Portas/contratos de domínio | `IEmailService`, `IEmailMessageRepository` |
 | `application/services` | Orquestração, provedores e persistência de auditoria | `ResendService` (`mail.provider=resend`), `EmailService` (`mail.provider=smtp`), `EmailLogService` |
-| `application/dtos` | DTOs de integração e webhooks | `ResendWebhookEvent`, `Dados` |
+| `application/dtos` | DTOs de integração, erro e webhooks | `ResendWebhookEvent`, `Dados`, `ErrorResponseDTO` |
 | `infraestructure/consumer/config` | Binding funcional Spring Cloud Stream | `EmailStreamConsumer` (`@Bean Consumer<Message<EmailEvent>> processEmail()`) |
-| `infraestructure/data/repositories` | Adaptadores JPA / PostgreSQL | `IEmailSendLogRepository`, `JpaEmailLogRepository` |
+| `infraestructure/data/repositories` | Adaptadores JPA / PostgreSQL | `IEmailMessageJpaRepository`, `IEmailMessageEventJpaRepository`, `JpaEmailMessageRepository` |
 | `infraestructure/http/controllers` | Endpoints HTTP internos/admin | `EmailController` (`GET /email/health`) |
-| `infraestructure/http/webhooks` | Recepção de webhooks de provedores | `ResendWebhookController` (`POST /webhooks/resend`) |
+| `infraestructure/http/handlers` | Tratamento global de erros HTTP | `GlobalExceptionHandler` |
+| `infraestructure/http/webhooks` | Recepção e validação Svix de webhooks | `ResendWebhookController` (`POST /webhooks/resend`), `SvixSignatureVerifier` |
+| `infraestructure/observability` | Normalização Loki e fail-fast | `LokiEnvironmentPostProcessor` |
 
 > **Nota:** O pacote `infraestructure` possui um typo histórico (`infraestructure` em vez de `infrastructure`). Não renomear fora de uma issue dedicada para evitar diffs ruidosos.
 
@@ -97,8 +99,9 @@ Ao implementar novas features ou refactors, siga rigorosamente as decisões cons
 
 > Os itens abaixo estão mapeados nas issues abertas e devem ser considerados antes de qualquer deploy:
 
-- **[ALTO — Issue #8] Sem idempotência e sem validação de webhook:** Reentregas RabbitMQ podem duplicar envios e `POST /webhooks/resend` não valida assinatura Svix.
-- **[MÉDIO — Issue #8] `ddl-auto: update`, `show-sql: true` e fuso `GMT-4`:** Substituir por Flyway (`validate`), desligar `show-sql` fora de `dev` e padronizar UTC.
+- **Flyway + `ddl-auto: validate`:** Toda alteração de schema deve ser feita via nova migration em `src/main/resources/db/migration/V{N}__*.sql`. A tabela legada `tb_email_log` é preservada intacta via `baseline-on-migrate: true`.
+- **Webhook Resend (Svix):** Em ambientes não-`dev`/`test`, `RESEND_WEBHOOK_SECRET` (`whsec_...`) é obrigatório; requisições sem assinatura válida recebem `401 Unauthorized`.
+- **Futura API Administrativa (Issue #9):** Os endpoints de consulta/métricas/reenvio ainda serão implementados sobre `tb_email_messages` e `tb_email_events` com proteção JWT/JWKS da `Auth.Api`.
 
 ---
 
@@ -108,7 +111,7 @@ Ao implementar novas features ou refactors, siga rigorosamente as decisões cons
 | :--- | :--- |
 | **Banco (PostgreSQL)** | `DB_URL`, `DB_USER`, `DB_PASS` |
 | **RabbitMQ / Stream** | `RABBIT_HOST`, `RABBIT_PORT`, `RABBIT_USER`, `RABBIT_PASS`, `RABBIT_VH` (default `/`), `EMAIL_EXCHANGE`, `EMAIL_QUEUE`, `EMAIL_ROUTING_KEY`, `EMAIL_DLX`, `EMAIL_DLQ`, `EMAIL_DLQ_ROUTING_KEY` |
-| **Provedor de E-mail** | `MAIL_PROVIDER` (`resend` ou `smtp`), `DOMAIN_USER`, `API_KEY` (Resend), `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (SMTP) |
+| **Provedor de E-mail** | `MAIL_PROVIDER` (`resend` ou `smtp`), `DOMAIN_USER`, `API_KEY`, `RESEND_WEBHOOK_SECRET` (Resend), `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (SMTP) |
 | **Observabilidade (Issue #6)** | `LOKI_URL`, `LOKI_USERNAME`, `LOKI_PASSWORD`, `LOKI_ENV` |
 
 ---
