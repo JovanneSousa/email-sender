@@ -39,10 +39,15 @@ spring:
     password: ${DB_PASS}
     driver-class-name: org.postgresql.Driver
 
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: ${JPA_SHOW_SQL:false}
     properties:
       hibernate:
         format_sql: true
@@ -92,3 +97,5 @@ resend:
   api:
     domain: ${DOMAIN_USER}
     key: ${API_KEY}
+  webhook:
+    secret: ${RESEND_WEBHOOK_SECRET:}

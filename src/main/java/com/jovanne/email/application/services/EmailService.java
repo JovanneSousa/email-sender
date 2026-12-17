@@ -46,13 +46,13 @@ public class EmailService implements IEmailService {
                     "Email enviado com sucesso | eventId={} | sourceService={} | to={} | attempt={}",
                     event.eventId(), event.sourceService(), event.to(), attempt
             );
-            emailLogService.logSuccess(event, attempt);
+            emailLogService.logSuccess(event, attempt, "smtp", null);
         } catch (Exception ex) {
             log.error(
                     "Falha ao enviar o email via SMTP | eventId={} | sourceService={} | to={} | attempt={} | finalAttempt={}",
                     event.eventId(), event.sourceService(), event.to(), attempt, isFinalAttempt, ex
             );
-            emailLogService.logFailure(event, attempt, isFinalAttempt, ex);
+            emailLogService.logFailure(event, attempt, isFinalAttempt, "smtp", ex);
             throw new EmailSendException("Falha ao enviar email via SMTP para " + event.to(), ex);
         }
     }

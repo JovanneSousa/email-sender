@@ -69,6 +69,14 @@ public class EmailStreamConsumer {
             try {
                 validatePayload(event, attempt);
 
+                if (emailLogService.isAlreadySent(event.eventId())) {
+                    log.info(
+                            "Evento duplicado ignorado por idempotência | eventId={} | sourceService={}",
+                            event.eventId(), event.sourceService()
+                    );
+                    return;
+                }
+
                 boolean isFinalAttempt = attempt >= totalAttempts;
                 service.send(event, attempt, isFinalAttempt);
             } finally {
@@ -98,7 +106,7 @@ public class EmailStreamConsumer {
                     "Payload inválido (sem retry) | eventId={} | sourceService={} | attempt={} | violations={}",
                     event.eventId(), event.sourceService(), attempt, details
             );
-            emailLogService.logFailure(event, attempt, true, ex);
+            emailLogService.logFailure(event, attempt, true, mailProvider, ex);
             throw ex;
         }
     }
