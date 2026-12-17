@@ -77,8 +77,6 @@ management:
       exposure:
         include: health,info,prometheus
 
-server:
-  port: 8083
 mail:
   provider: ${MAIL_PROVIDER}
 resend:

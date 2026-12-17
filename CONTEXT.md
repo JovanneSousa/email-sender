@@ -122,7 +122,7 @@ Ao implementar novas features ou refactors, siga rigorosamente as decisões cons
 # Empacotar JAR sem rodar testes
 .\mvnw.cmd clean package -DskipTests
 
-# Executar a aplicação localmente (porta padrão 8083; Swagger em /swagger-ui.html)
+# Executar a aplicação localmente (porta padrão 8080; Swagger em /swagger-ui.html)
 .\mvnw.cmd spring-boot:run
 
 # Build da imagem Docker
