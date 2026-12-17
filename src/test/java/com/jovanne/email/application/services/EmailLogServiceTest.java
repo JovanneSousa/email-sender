@@ -6,6 +6,7 @@ import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.entities.EmailMessage;
 import com.jovanne.email.domain.entities.EmailMessageEvent;
 import com.jovanne.email.domain.enums.EmailStatus;
+import com.jovanne.email.domain.enums.SuppressionReason;
 import com.jovanne.email.domain.interfaces.IEmailMessageRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,9 @@ class EmailLogServiceTest {
 
     @Mock
     private IEmailMessageRepository repository;
+
+    @Mock
+    private EmailSuppressionService suppressionService;
 
     @InjectMocks
     private EmailLogService emailLogService;
@@ -112,6 +116,7 @@ class EmailLogServiceTest {
 
         when(repository.existsEventByProviderEventId("svix_1")).thenReturn(false);
         when(repository.findByProviderMessageId("re_wh")).thenReturn(Optional.of(existing));
+        when(suppressionService.shouldSuppressBounce("hard")).thenReturn(true);
 
         boolean result = emailLogService.updateStatusFromWebhook(webhook, "svix_1", "{\"type\":\"email.bounced\"}");
 
@@ -120,6 +125,7 @@ class EmailLogServiceTest {
         assertThat(existing.getLastError()).isEqualTo("Mailbox not found");
         verify(repository).saveMessage(existing);
         verify(repository).saveEvent(any(EmailMessageEvent.class));
+        verify(suppressionService).suppressIfAbsent("user@example.com", SuppressionReason.HARD_BOUNCE, "Mailbox not found", "svix_1");
     }
 
     private static EmailEvent validEvent(String eventId, boolean sensitive) {
