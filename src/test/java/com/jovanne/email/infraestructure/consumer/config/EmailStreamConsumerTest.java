@@ -192,4 +192,26 @@ class EmailStreamConsumerTest {
                 "Assunto", "<p>Corpo</p>", "Corpo", "FinControl", "suporte@example.com", false, Map.of()
         );
     }
+
+    @Test
+    void shouldPopulateAndCleanMdcDuringMessageProcessing() {
+        EmailEvent event = validEvent("evt-mdc");
+        List<String> capturedMdc = new ArrayList<>();
+
+        doAnswer(invocation -> {
+            capturedMdc.add(MDC.get("eventId"));
+            capturedMdc.add(MDC.get("sourceService"));
+            capturedMdc.add(MDC.get("provider"));
+            capturedMdc.add(MDC.get("attempt"));
+            return null;
+        }).when(emailService).send(eq(event), eq(1), eq(false));
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        assertThat(capturedMdc).containsExactly("evt-mdc", "fin-api", "smtp", "1");
+        assertThat(MDC.get("eventId")).isNull();
+        assertThat(MDC.get("sourceService")).isNull();
+        assertThat(MDC.get("provider")).isNull();
+        assertThat(MDC.get("attempt")).isNull();
+    }
 }

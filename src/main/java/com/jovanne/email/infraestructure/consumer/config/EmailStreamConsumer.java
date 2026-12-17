@@ -24,22 +24,28 @@ import java.util.stream.Collectors;
 @Configuration
 public class EmailStreamConsumer {
 
+    private static final String MDC_EVENT_ID = "eventId";
     private static final String MDC_SOURCE_SERVICE = "sourceService";
+    private static final String MDC_PROVIDER = "provider";
+    private static final String MDC_ATTEMPT = "attempt";
 
     private final IEmailService service;
     private final EmailLogService emailLogService;
     private final Validator validator;
     private final int totalAttempts;
+    private final String mailProvider;
 
     public EmailStreamConsumer(
             IEmailService service,
             EmailLogService emailLogService,
             Validator validator,
-            @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries) {
+            @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries,
+            @Value("${mail.provider:unknown}") String mailProvider) {
         this.service = service;
         this.emailLogService = emailLogService;
         this.validator = validator;
         this.totalAttempts = Math.max(1, maxRetries + 1);
+        this.mailProvider = mailProvider;
     }
 
     @Bean
@@ -55,7 +61,10 @@ public class EmailStreamConsumer {
             String sourceService = event != null && event.sourceService() != null && !event.sourceService().isBlank()
                     ? event.sourceService()
                     : "unknown";
+            MDC.put(MDC_EVENT_ID, event != null && event.eventId() != null ? event.eventId() : "null");
             MDC.put(MDC_SOURCE_SERVICE, sourceService);
+            MDC.put(MDC_PROVIDER, mailProvider);
+            MDC.put(MDC_ATTEMPT, String.valueOf(attempt));
 
             try {
                 validatePayload(event, attempt);
@@ -63,7 +72,10 @@ public class EmailStreamConsumer {
                 boolean isFinalAttempt = attempt >= totalAttempts;
                 service.send(event, attempt, isFinalAttempt);
             } finally {
+                MDC.remove(MDC_EVENT_ID);
                 MDC.remove(MDC_SOURCE_SERVICE);
+                MDC.remove(MDC_PROVIDER);
+                MDC.remove(MDC_ATTEMPT);
             }
         };
     }

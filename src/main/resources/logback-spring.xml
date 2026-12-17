@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <springProperty scope="context" name="LOKI_PUSH_URL" source="loki.push-url" defaultValue=""/>
+    <springProperty scope="context" name="LOKI_USERNAME" source="loki.username" defaultValue=""/>
+    <springProperty scope="context" name="LOKI_PASSWORD" source="loki.password" defaultValue=""/>
+    <springProperty scope="context" name="LOKI_ENV" source="loki.env" defaultValue="dev"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%X{traceId:-no-trace}] [%X{eventId:--}] %logger{36} - %msg%n%ex</pattern>
+        </encoder>
+    </appender>
+
+    <springProfile name="loki-enabled">
+        <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
+            <http>
+                <url>${LOKI_PUSH_URL}</url>
+                <springProfile name="loki-auth">
+                    <auth>
+                        <username>${LOKI_USERNAME}</username>
+                        <password>${LOKI_PASSWORD}</password>
+                    </auth>
+                </springProfile>
+                <connectionTimeoutMs>10000</connectionTimeoutMs>
+                <requestTimeoutMs>10000</requestTimeoutMs>
+            </http>
+
+            <batch>
+                <maxItems>100</maxItems>
+                <maxBytes>65536</maxBytes>
+                <timeoutMs>5000</timeoutMs>
+            </batch>
+
+            <format>
+                <label>
+                    <pattern>app=email-sender,env=${LOKI_ENV},level=%level</pattern>
+                </label>
+                <message class="com.github.loki4j.logback.JsonLayout"/>
+            </format>
+
+            <verbose>false</verbose>
+        </appender>
+    </springProfile>
+
+    <logger name="org.hibernate.SQL" level="WARN"/>
+    <logger name="org.springframework.amqp" level="WARN"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <springProfile name="loki-enabled">
+            <appender-ref ref="LOKI"/>
+        </springProfile>
+    </root>
+</configuration>
