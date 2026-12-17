@@ -34,19 +34,20 @@ Atua como o **gateway único de envio de e-mails do ecossistema**, abstraindo o 
 
 | Pacote | Responsabilidade | Arquivos Atuais (`preview`) |
 | :--- | :--- | :--- |
-| `domain/entities` | Modelos de domínio e entidades JPA | `EmailEvent` (record), `EmailMessage` (`tb_email_messages`), `EmailMessageEvent` (`tb_email_events`) |
-| `domain/enums` | Enums de domínio | `EmailStatus` (`QUEUED`, `RETRYING`, `SENT`, `DELIVERED`, `BOUNCED`, `COMPLAINED`, `FAILED`, `SUPPRESSED`) |
-| `domain/exceptions` | Exceções de domínio | `EmailSendException`, `NonRetryableEmailException` |
-| `domain/interfaces` | Portas/contratos de domínio | `IEmailService`, `IEmailMessageRepository` |
-| `application/services` | Orquestração, provedores, auditoria e API admin | `ResendService`, `EmailService`, `EmailLogService`, `EmailAdminService` |
-| `application/dtos` | DTOs de integração, erro, sucesso e admin | `ResendWebhookEvent`, `Dados`, `ErrorResponseDTO`, `SuccessResponseDTO`, `PagedResponseDTO`, `EmailMessageSummaryDTO`, `EmailMessageDetailDTO`, `EmailMessageEventDTO`, `EmailMetricsDTO` |
+| `domain/entities` | Modelos de domínio e entidades JPA | `EmailEvent` (record), `EmailMessage` (`tb_email_messages`), `EmailMessageEvent` (`tb_email_events`), `EmailSuppression` (`tb_email_suppressions`) |
+| `domain/enums` | Enums de domínio | `EmailStatus`, `SuppressionReason` (`HARD_BOUNCE`, `COMPLAINT`, `MANUAL`) |
+| `domain/exceptions` | Exceções de domínio | `EmailSendException`, `NonRetryableEmailException`, `ResourceNotFoundException`, `BusinessRuleException` |
+| `domain/interfaces` | Portas/contratos de domínio | `IEmailService`, `IEmailMessageRepository`, `IEmailSuppressionRepository` |
+| `application/services` | Orquestração, provedores, auditoria, suppression e admin | `ResendService`, `EmailService`, `EmailLogService`, `EmailAdminService`, `EmailSuppressionService` |
+| `application/dtos` | DTOs de integração, erro, sucesso e admin | `ResendWebhookEvent`, `Dados`, `ErrorResponseDTO`, `SuccessResponseDTO`, `PagedResponseDTO`, `EmailMessageSummaryDTO`, `EmailMessageDetailDTO`, `EmailMessageEventDTO`, `EmailMetricsDTO`, `EmailSuppressionDTO` |
 | `infraestructure/consumer/config` | Binding funcional Spring Cloud Stream | `EmailStreamConsumer` (`@Bean Consumer<Message<EmailEvent>> processEmail()`) |
-| `infraestructure/data/repositories` | Adaptadores JPA / PostgreSQL | `IEmailMessageJpaRepository`, `IEmailMessageEventJpaRepository`, `JpaEmailMessageRepository` |
-| `infraestructure/http/controllers` | Endpoints HTTP internos e administrativos | `EmailController` (`GET /email/health`), `EmailAdminController` (`/api/emails/**`) |
+| `infraestructure/data/repositories` | Adaptadores JPA / PostgreSQL | `JpaEmailMessageRepository`, `JpaEmailSuppressionRepository` + Spring Data JPA |
+| `infraestructure/http/controllers` | Endpoints HTTP internos e administrativos | `EmailController` (`GET /email/health`), `EmailAdminController` (`/api/emails/**`), `EmailSuppressionController` (`/api/suppressions/**`) |
 | `infraestructure/http/config` | Configuração OpenAPI/Swagger | `OpenApiConfig` (`bearerAuth`) |
 | `infraestructure/http/handlers` | Tratamento global de erros HTTP | `GlobalExceptionHandler` |
 | `infraestructure/http/webhooks` | Recepção e validação Svix de webhooks | `ResendWebhookController` (`POST /webhooks/resend`), `SvixSignatureVerifier` |
 | `infraestructure/security` | Autenticação JWT/JWKS, RBAC (`permission`) e CORS | `SecurityConfig` |
+| `infraestructure/scheduling` | Rotina agendada de retenção LGPD | `SchedulingConfig`, `EmailBodyRetentionJob` |
 | `infraestructure/observability` | Normalização Loki e fail-fast | `LokiEnvironmentPostProcessor` |
 
 > **Nota:** O pacote `infraestructure` possui um typo histórico (`infraestructure` em vez de `infrastructure`). Não renomear fora de uma issue dedicada para evitar diffs ruidosos.
@@ -116,6 +117,7 @@ Ao implementar novas features ou refactors, siga rigorosamente as decisões cons
 | **Provedor de E-mail** | `MAIL_PROVIDER` (`resend` ou `smtp`), `DOMAIN_USER`, `API_KEY`, `RESEND_WEBHOOK_SECRET` (Resend), `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (SMTP) |
 | **Observabilidade (Issue #6)** | `LOKI_URL`, `LOKI_USERNAME`, `LOKI_PASSWORD`, `LOKI_ENV`, `TRACING_SAMPLING_PROBABILITY` |
 | **Segurança & CORS (Issue #9)** | `AUTH_JWKS_URL`, `CORS_ALLOWED_ORIGINS` |
+| **Retenção LGPD (Issue #10)** | `EMAIL_RETENTION_ENABLED` (`true`), `EMAIL_RETENTION_DAYS` (`30`), `EMAIL_RETENTION_CRON` (`0 0 3 * * *`) |
 
 ---
 
