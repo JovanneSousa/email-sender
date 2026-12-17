@@ -1,6 +1,7 @@
 package com.jovanne.email.application.services;
 
 import com.jovanne.email.domain.entities.EmailEvent;
+import com.jovanne.email.domain.exceptions.EmailSendException;
 import com.jovanne.email.domain.interfaces.IEmailService;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -24,21 +25,22 @@ public class EmailService implements IEmailService {
     private final EmailTemplateService emailTemplateService;
 
     @Override
-    public void send(EmailEvent event, int attempt) {
+    public void send(EmailEvent event, int attempt, boolean isFinalAttempt) {
         try {
             MimeMessage message = createMessage(event);
             mailSender.send(message);
             log.info(
-                    "Email enviado com sucesso | eventId={} | to={}",
-                    event.eventId(), event.to()
+                    "Email enviado com sucesso | eventId={} | to={} | attempt={}",
+                    event.eventId(), event.to(), attempt
             );
             emailLogService.logSuccess(event, attempt);
         } catch (Exception ex) {
             log.error(
-                    "Falha ao enviar o email | eventId={} | to={}",
-                    event.eventId(), event.to()
+                    "Falha ao enviar o email via SMTP | eventId={} | to={} | attempt={} | finalAttempt={}",
+                    event.eventId(), event.to(), attempt, isFinalAttempt, ex
             );
-            emailLogService.logFailure(event, attempt, ex);
+            emailLogService.logFailure(event, attempt, isFinalAttempt, ex);
+            throw new EmailSendException("Falha ao enviar email via SMTP para " + event.to(), ex);
         }
     }
 

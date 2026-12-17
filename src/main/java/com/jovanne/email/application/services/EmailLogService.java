@@ -28,9 +28,10 @@ public class EmailLogService {
         save(event, EmailStatus.SUCCESS, attempt, null);
     }
 
-    // Salva log falha de emails SMTP
-    public void logFailure(EmailEvent event, int attempt, Exception ex) {
-        save(event, EmailStatus.FAILED, attempt, ex.getMessage());
+    // Salva log de falha (RETRYING em tentativas intermediárias, FAILED na tentativa final ou erro permanente)
+    public void logFailure(EmailEvent event, int attempt, boolean isFinalAttempt, Exception ex) {
+        EmailStatus status = isFinalAttempt ? EmailStatus.FAILED : EmailStatus.RETRYING;
+        save(event, status, attempt, ex.getMessage());
     }
 
     public boolean updateStatus(ResendWebhookEvent event) {

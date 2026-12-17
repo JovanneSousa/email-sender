@@ -6,21 +6,27 @@ spring:
       bindings:
         processEmail-in-0:
           destination: ${EMAIL_EXCHANGE}
-          group: ${EMAIL_QUEUE}                 # Gera a fila durável "email.exchange.email-service"
+          group: ${EMAIL_QUEUE} # Com queue-name-group-only=true, cria a fila durável exatamente com o nome de ${EMAIL_QUEUE}
           content-type: application/json
           consumer:
-            max-attempts: 4
+            concurrency: ${EMAIL_CONSUMER_CONCURRENCY:3}
+            max-attempts: ${EMAIL_MAX_ATTEMPTS:3} # Spring Cloud 2025.1 / Spring 7: 1 tentativa inicial + 3 retries = 4 execuções totais
             back-off-initial-interval: 5000
             back-off-multiplier: 2.0
             back-off-max-interval: 30000
+            default-retryable: true
+            retryable-exceptions:
+              com.jovanne.email.domain.exceptions.NonRetryableEmailException: false
       rabbit:
         binder:
           observation-enabled: true
         bindings:
           processEmail-in-0:
             consumer:
+              exchange-type: topic
               queue-name-group-only: true
-              binding-routing-key: ${EMAIL_ROUTING_KEY}
+              binding-routing-key: ${EMAIL_ROUTING_KEY:email.send.#}
+              prefetch: ${EMAIL_CONSUMER_PREFETCH:1}
               auto-bind-dlq: true
               dead-letter-exchange: ${EMAIL_DLX}
               dead-letter-queue-name: ${EMAIL_DLQ}
