@@ -2,12 +2,12 @@ package com.jovanne.email.infraestructure.consumer.config;
 
 import com.jovanne.email.application.services.EmailLogService;
 import com.jovanne.email.domain.entities.EmailEvent;
-import com.jovanne.email.domain.enums.EmailType;
 import com.jovanne.email.domain.exceptions.EmailSendException;
 import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
 import com.jovanne.email.domain.interfaces.IEmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootConfiguration;
@@ -101,17 +101,24 @@ class EmailStreamConsumerTest {
     }
 
     @Test
-    void shouldProcessValidMessageOnFirstAttempt() {
-        EmailEvent event = new EmailEvent("evt-1", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+    void shouldProcessValidMessageOnFirstAttemptAndPopulateSourceServiceMdc() {
+        EmailEvent event = validEvent("evt-1");
+        List<String> capturedSourceService = new ArrayList<>();
+        doAnswer(invocation -> {
+            capturedSourceService.add(MDC.get("sourceService"));
+            return null;
+        }).when(emailService).send(event, 1, false);
 
         inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
 
         verify(emailService, times(1)).send(event, 1, false);
+        assertThat(capturedSourceService).containsExactly("fin-api");
+        assertThat(MDC.get("sourceService")).isNull();
     }
 
     @Test
     void shouldRetryTransientFailuresAndSucceedOnThirdAttempt() {
-        EmailEvent event = new EmailEvent("evt-2", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        EmailEvent event = validEvent("evt-2");
         doThrow(new EmailSendException("Erro temporário 1"))
                 .doThrow(new EmailSendException("Erro temporário 2"))
                 .doNothing()
@@ -124,10 +131,48 @@ class EmailStreamConsumerTest {
 
     @Test
     void shouldExhaustMaxAttemptsAndRouteToErrorChannel() {
-        EmailEvent event = new EmailEvent("evt-3", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        EmailEvent event = validEvent("evt-3");
         doThrow(new EmailSendException("Provedor fora do ar"))
                 .when(emailService).send(eq(event), anyInt(), anyBoolean());
 
+        sendCapturingErrors(event);
+
+        verify(emailService, times(4)).send(eq(event), anyInt(), anyBoolean());
+        assertThat(capturedErrors).hasSize(1);
+        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(EmailSendException.class);
+    }
+
+    @Test
+    void shouldNotRetryWhenBeanValidationFailsOnInvalidEmailOrMissingHtmlBody() {
+        EmailEvent invalidEvent = new EmailEvent(
+                "evt-4", "1.0", "", "email-invalido",
+                "Assunto", "   ", null, null, "reply-invalido", false, Map.of()
+        );
+
+        sendCapturingErrors(invalidEvent);
+
+        verify(emailService, never()).send(any(), anyInt(), anyBoolean());
+        verify(emailLogService, times(1)).logFailure(eq(invalidEvent), eq(1), eq(true), any(NonRetryableEmailException.class));
+        assertThat(capturedErrors).hasSize(1);
+        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(NonRetryableEmailException.class);
+        assertThat(MDC.get("sourceService")).isNull();
+    }
+
+    @Test
+    void shouldMarkFinalAttemptWhenDeliveryAttemptHeaderReachesMaxAttempts() {
+        EmailEvent event = validEvent("evt-5");
+
+        inputDestination.send(
+                MessageBuilder.withPayload(event)
+                        .setHeader(IntegrationMessageHeaderAccessor.DELIVERY_ATTEMPT, new AtomicInteger(4))
+                        .build(),
+                "email.exchange"
+        );
+
+        verify(emailService, times(1)).send(event, 4, true);
+    }
+
+    private void sendCapturingErrors(EmailEvent event) {
         MessageHandler handler = message -> {
             if (message instanceof ErrorMessage errorMessage) {
                 capturedErrors.add(errorMessage);
@@ -139,45 +184,12 @@ class EmailStreamConsumerTest {
         } finally {
             errorChannel.unsubscribe(handler);
         }
-
-        verify(emailService, times(4)).send(eq(event), anyInt(), anyBoolean());
-        assertThat(capturedErrors).hasSize(1);
-        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(EmailSendException.class);
     }
 
-    @Test
-    void shouldNotRetryWhenPayloadIsInvalidAndLogFinalFailure() {
-        EmailEvent invalidEvent = new EmailEvent("evt-4", EmailType.RESET, "   ", "Assunto", "Corpo", Map.of());
-
-        MessageHandler handler = message -> {
-            if (message instanceof ErrorMessage errorMessage) {
-                capturedErrors.add(errorMessage);
-            }
-        };
-        errorChannel.subscribe(handler);
-        try {
-            inputDestination.send(MessageBuilder.withPayload(invalidEvent).build(), "email.exchange");
-        } finally {
-            errorChannel.unsubscribe(handler);
-        }
-
-        verify(emailService, never()).send(any(), anyInt(), anyBoolean());
-        verify(emailLogService, times(1)).logFailure(eq(invalidEvent), eq(1), eq(true), any(NonRetryableEmailException.class));
-        assertThat(capturedErrors).hasSize(1);
-        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(NonRetryableEmailException.class);
-    }
-
-    @Test
-    void shouldMarkFinalAttemptWhenDeliveryAttemptHeaderReachesMaxAttempts() {
-        EmailEvent event = new EmailEvent("evt-5", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
-
-        inputDestination.send(
-                MessageBuilder.withPayload(event)
-                        .setHeader(IntegrationMessageHeaderAccessor.DELIVERY_ATTEMPT, new AtomicInteger(4))
-                        .build(),
-                "email.exchange"
+    private static EmailEvent validEvent(String eventId) {
+        return new EmailEvent(
+                eventId, "1.0", "fin-api", "user@example.com",
+                "Assunto", "<p>Corpo</p>", "Corpo", "FinControl", "suporte@example.com", false, Map.of()
         );
-
-        verify(emailService, times(1)).send(event, 4, true);
     }
 }
