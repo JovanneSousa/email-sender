@@ -41,6 +41,9 @@ class EmailAdminServiceTest {
     @Mock
     private IEmailService emailService;
 
+    @Mock
+    private EmailSuppressionService suppressionService;
+
     @InjectMocks
     private EmailAdminService adminService;
 

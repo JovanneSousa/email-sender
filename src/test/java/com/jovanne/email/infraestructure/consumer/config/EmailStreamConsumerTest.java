@@ -1,6 +1,7 @@
 package com.jovanne.email.infraestructure.consumer.config;
 
 import com.jovanne.email.application.services.EmailLogService;
+import com.jovanne.email.application.services.EmailSuppressionService;
 import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.exceptions.EmailSendException;
 import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
@@ -93,11 +94,14 @@ class EmailStreamConsumerTest {
     @MockitoBean
     private EmailLogService emailLogService;
 
+    @MockitoBean
+    private EmailSuppressionService suppressionService;
+
     private final List<ErrorMessage> capturedErrors = new ArrayList<>();
 
     @BeforeEach
     void resetMocks() {
-        reset(emailService, emailLogService);
+        reset(emailService, emailLogService, suppressionService);
         capturedErrors.clear();
     }
 
@@ -224,5 +228,16 @@ class EmailStreamConsumerTest {
         inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
 
         verify(emailService, never()).send(any(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    void shouldSuppressAndSkipSendingWhenRecipientIsInSuppressionList() {
+        EmailEvent event = validEvent("evt-suppressed");
+        when(suppressionService.isSuppressed("user@example.com")).thenReturn(true);
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        verify(emailService, never()).send(any(), anyInt(), anyBoolean());
+        verify(emailLogService).logSuppressed(event, "smtp");
     }
 }

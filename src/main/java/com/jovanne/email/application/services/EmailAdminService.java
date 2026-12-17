@@ -36,6 +36,7 @@ public class EmailAdminService {
 
     private final IEmailMessageRepository repository;
     private final IEmailService emailService;
+    private final EmailSuppressionService suppressionService;
 
     public PagedResponseDTO<EmailMessageSummaryDTO> listMessages(
             EmailStatus status,
@@ -81,6 +82,10 @@ public class EmailAdminService {
 
         if (message.isSensitive() || message.getHtmlBody() == null || message.getHtmlBody().isBlank()) {
             throw new BusinessRuleException("Reenvio não permitido para e-mails sensíveis ou sem conteúdo armazenado.");
+        }
+
+        if (suppressionService.isSuppressed(message.getToEmail())) {
+            throw new BusinessRuleException("Reenvio bloqueado: destinatário presente na suppression list.");
         }
 
         int nextAttempt = (message.getAttemptCount() != null ? message.getAttemptCount() : 0) + 1;
