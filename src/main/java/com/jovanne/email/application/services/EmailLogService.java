@@ -2,83 +2,160 @@ package com.jovanne.email.application.services;
 
 import com.jovanne.email.application.dtos.ResendWebhookEvent;
 import com.jovanne.email.domain.entities.EmailEvent;
-import com.jovanne.email.domain.entities.EmailSendLog;
+import com.jovanne.email.domain.entities.EmailMessage;
+import com.jovanne.email.domain.entities.EmailMessageEvent;
 import com.jovanne.email.domain.enums.EmailStatus;
-import com.jovanne.email.domain.interfaces.IEmailLogRepository;
+import com.jovanne.email.domain.interfaces.IEmailMessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.Instant;
+import java.util.Optional;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EmailLogService {
-    private final IEmailLogRepository repository;
 
-    //Salva logs sucesso de emails Resend
-    public void logSuccess(EmailEvent event, int attempt, String resendId) {
-        save(event, EmailStatus.SUCCESS, attempt, null, resendId);
+    private final IEmailMessageRepository repository;
+
+    public boolean isAlreadySent(String eventId) {
+        if (eventId == null || eventId.isBlank()) {
+            return false;
+        }
+        return repository.findByEventId(eventId)
+                .map(msg -> msg.getCurrentStatus().isDeliveredOrSent())
+                .orElse(false);
     }
 
-    // Salva log sucesso de emails SMTP
-    public void logSuccess(EmailEvent event, int attempt) {
-        save(event, EmailStatus.SUCCESS, attempt, null);
+    @Transactional
+    public void logSuccess(EmailEvent event, int attempt, String provider, String providerMessageId) {
+        Instant now = Instant.now();
+        EmailMessage message = upsertMessage(event, provider, EmailStatus.SENT, attempt, null, providerMessageId, now);
+        repository.saveEvent(new EmailMessageEvent(
+                message,
+                EmailStatus.SENT.name(),
+                attempt,
+                null,
+                null,
+                null,
+                now
+        ));
     }
 
-    // Salva log de falha (RETRYING em tentativas intermediárias, FAILED na tentativa final ou erro permanente)
-    public void logFailure(EmailEvent event, int attempt, boolean isFinalAttempt, Exception ex) {
+    @Transactional
+    public void logFailure(EmailEvent event, int attempt, boolean isFinalAttempt, String provider, Exception ex) {
+        Instant now = Instant.now();
         EmailStatus status = isFinalAttempt ? EmailStatus.FAILED : EmailStatus.RETRYING;
-        save(event, status, attempt, ex.getMessage());
+        String errorMessage = ex != null ? ex.getMessage() : "Erro desconhecido";
+        EmailMessage message = upsertMessage(event, provider, status, attempt, errorMessage, null, now);
+        repository.saveEvent(new EmailMessageEvent(
+                message,
+                status.name(),
+                attempt,
+                errorMessage,
+                null,
+                null,
+                now
+        ));
     }
 
-    public boolean updateStatus(ResendWebhookEvent event) {
-        var logBancoOptional = repository.getByResendId(event.data().email_id());
-        if (logBancoOptional.isEmpty()) {
-            log.warn("Email log não encontrado para resendId={}", event.data().email_id());
+    @Transactional
+    public boolean updateStatusFromWebhook(ResendWebhookEvent event, String svixId, String rawPayload) {
+        if (event == null || event.data() == null || event.data().email_id() == null) {
+            log.warn("Webhook Resend recebido sem email_id | svixId={}", svixId);
             return false;
         }
 
-        var logBanco = logBancoOptional.get();
-        switch (event.type()) {
-            case "email.delivered" -> logBanco.setStatus(EmailStatus.DELIVERED);
-            case "email.bounced" -> logBanco.setStatus(EmailStatus.FAILED);
-            case "email.complained" -> logBanco.setStatus(EmailStatus.COMPLAINED);
+        if (svixId != null && !svixId.isBlank() && repository.existsEventByProviderEventId(svixId)) {
+            log.info("Webhook Resend duplicado ignorado por idempotência | svixId={} | emailId={}", svixId, event.data().email_id());
+            return true;
         }
 
-        if (event.data().reason() != null) {
-            logBanco.setErrorMessage(event.data().reason());
+        Optional<EmailMessage> optionalMessage = repository.findByProviderMessageId(event.data().email_id());
+        if (optionalMessage.isEmpty()) {
+            log.warn("EmailMessage não encontrado para providerMessageId={} | svixId={}", event.data().email_id(), svixId);
+            return false;
         }
 
-        repository.save(logBanco);
+        EmailMessage message = optionalMessage.get();
+        Instant now = Instant.now();
+        EmailStatus newStatus = mapWebhookStatus(event.type());
+
+        if (newStatus != null && shouldApplyTransition(message.getCurrentStatus(), newStatus)) {
+            message.setCurrentStatus(newStatus);
+            if (event.data().reason() != null) {
+                message.setLastError(event.data().reason());
+            }
+            message.setUpdatedAt(now);
+            repository.saveMessage(message);
+        }
+
+        String eventType = newStatus != null ? newStatus.name() : event.type();
+        repository.saveEvent(new EmailMessageEvent(
+                message,
+                eventType,
+                message.getAttemptCount(),
+                event.data().reason(),
+                svixId,
+                rawPayload,
+                now
+        ));
         return true;
     }
 
-    private void save(EmailEvent event, EmailStatus emailStatus, int attempt, String errorMessage, String resendId) {
-        EmailSendLog log = new EmailSendLog(
-                event.eventId(),
-                event.to(),
-                event.subject(),
-                emailStatus,
-                attempt,
-                errorMessage,
-                LocalDateTime.now(ZoneId.of("GMT-4")),
-                resendId);
-        repository.save(log);
+    private EmailMessage upsertMessage(
+            EmailEvent event,
+            String provider,
+            EmailStatus status,
+            int attempt,
+            String errorMessage,
+            String providerMessageId,
+            Instant now) {
+
+        EmailMessage message = repository.findByEventId(event.eventId())
+                .map(existing -> {
+                    existing.setCurrentStatus(status);
+                    existing.setAttemptCount(attempt);
+                    existing.setProvider(provider);
+                    if (providerMessageId != null) {
+                        existing.setProviderMessageId(providerMessageId);
+                    }
+                    existing.setLastError(errorMessage);
+                    existing.setUpdatedAt(now);
+                    return existing;
+                })
+                .orElseGet(() -> {
+                    EmailMessage created = EmailMessage.fromEvent(event, provider, status, attempt, now);
+                    created.setProviderMessageId(providerMessageId);
+                    created.setLastError(errorMessage);
+                    return created;
+                });
+
+        return repository.saveMessage(message);
     }
 
-    private void save(EmailEvent event, EmailStatus emailStatus, int attempt, String errorMessage) {
-        EmailSendLog log = new EmailSendLog(
-                event.eventId(),
-                event.to(),
-                event.subject(),
-                emailStatus,
-                attempt,
-                errorMessage,
-                LocalDateTime.now(ZoneId.of("GMT-4")),
-                null);
-        repository.save(log);
+    private static EmailStatus mapWebhookStatus(String webhookType) {
+        if (webhookType == null) {
+            return null;
+        }
+        return switch (webhookType) {
+            case "email.delivered" -> EmailStatus.DELIVERED;
+            case "email.bounced" -> EmailStatus.BOUNCED;
+            case "email.complained" -> EmailStatus.COMPLAINED;
+            default -> null;
+        };
+    }
+
+    private static boolean shouldApplyTransition(EmailStatus current, EmailStatus next) {
+        if (current == EmailStatus.COMPLAINED) {
+            return false;
+        }
+        if (current == EmailStatus.DELIVERED && next == EmailStatus.SENT) {
+            return false;
+        }
+        return true;
     }
 }

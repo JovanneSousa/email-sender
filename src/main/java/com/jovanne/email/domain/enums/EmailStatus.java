@@ -1,9 +1,16 @@
 package com.jovanne.email.domain.enums;
 
 public enum EmailStatus {
-    SUCCESS,
+    QUEUED,
+    RETRYING,
+    SENT,
     DELIVERED,
-    FAILED,
+    BOUNCED,
     COMPLAINED,
-    RETRYING
+    FAILED,
+    SUPPRESSED;
+
+    public boolean isDeliveredOrSent() {
+        return this == SENT || this == DELIVERED || this == COMPLAINED;
+    }
 }

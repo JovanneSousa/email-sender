@@ -47,13 +47,13 @@ public class ResendService implements IEmailService {
 
         try {
             CreateEmailResponse data = resend.emails().send(params);
-            emailLogService.logSuccess(event, attempt, data.getId());
+            emailLogService.logSuccess(event, attempt, "resend", data.getId());
             log.info(
                     "Email enviado com sucesso | eventId={} | sourceService={} | to={} | attempt={} | resendId={}",
                     event.eventId(), event.sourceService(), event.to(), attempt, data.getId()
             );
         } catch (ResendException e) {
-            emailLogService.logFailure(event, attempt, isFinalAttempt, e);
+            emailLogService.logFailure(event, attempt, isFinalAttempt, "resend", e);
             log.error(
                     "Falha ao enviar email via Resend | eventId={} | sourceService={} | to={} | attempt={} | finalAttempt={}",
                     event.eventId(), event.sourceService(), event.to(), attempt, isFinalAttempt, e
