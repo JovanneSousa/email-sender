@@ -67,6 +67,7 @@ import static org.mockito.Mockito.*;
                 "spring.autoconfigure.exclude=" +
                         "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration," +
                         "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration," +
+                        "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration," +
                         "org.springframework.boot.amqp.autoconfigure.RabbitAutoConfiguration," +
                         "org.springframework.boot.mail.autoconfigure.MailSenderAutoConfiguration"
         }
@@ -152,7 +153,7 @@ class EmailStreamConsumerTest {
         sendCapturingErrors(invalidEvent);
 
         verify(emailService, never()).send(any(), anyInt(), anyBoolean());
-        verify(emailLogService, times(1)).logFailure(eq(invalidEvent), eq(1), eq(true), any(NonRetryableEmailException.class));
+        verify(emailLogService, times(1)).logFailure(eq(invalidEvent), eq(1), eq(true), eq("smtp"), any(NonRetryableEmailException.class));
         assertThat(capturedErrors).hasSize(1);
         assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(NonRetryableEmailException.class);
         assertThat(MDC.get("sourceService")).isNull();
@@ -213,5 +214,15 @@ class EmailStreamConsumerTest {
         assertThat(MDC.get("sourceService")).isNull();
         assertThat(MDC.get("provider")).isNull();
         assertThat(MDC.get("attempt")).isNull();
+    }
+
+    @Test
+    void shouldSkipSendingWhenEventWasAlreadySent() {
+        EmailEvent event = validEvent("evt-already-sent");
+        when(emailLogService.isAlreadySent("evt-already-sent")).thenReturn(true);
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        verify(emailService, never()).send(any(), anyInt(), anyBoolean());
     }
 }

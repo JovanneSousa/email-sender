@@ -51,8 +51,8 @@ class EmailServiceTest {
 
         ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender).send(captor.capture());
-        verify(emailLogService).logSuccess(event, 1);
-        verify(emailLogService, never()).logFailure(any(), anyInt(), anyBoolean(), any());
+        verify(emailLogService).logSuccess(event, 1, "smtp", null);
+        verify(emailLogService, never()).logFailure(any(), anyInt(), anyBoolean(), anyString(), any());
 
         MimeMessage sent = captor.getValue();
         InternetAddress from = (InternetAddress) sent.getFrom()[0];
@@ -91,6 +91,6 @@ class EmailServiceTest {
                 .isInstanceOf(EmailSendException.class)
                 .hasCause(smtpError);
 
-        verify(emailLogService).logFailure(eq(event), eq(2), eq(false), eq(smtpError));
+        verify(emailLogService).logFailure(eq(event), eq(2), eq(false), eq("smtp"), eq(smtpError));
     }
 }

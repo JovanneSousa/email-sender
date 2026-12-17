@@ -56,7 +56,7 @@ class ResendServiceTest {
 
         ArgumentCaptor<CreateEmailOptions> captor = ArgumentCaptor.forClass(CreateEmailOptions.class);
         verify(emails).send(captor.capture());
-        verify(emailLogService).logSuccess(event, 1, "re_123");
+        verify(emailLogService).logSuccess(event, 1, "resend", "re_123");
 
         CreateEmailOptions options = captor.getValue();
         assertThat(options.getFrom()).isEqualTo("FinControl <noreply@seudominio.com>");
@@ -95,6 +95,6 @@ class ResendServiceTest {
                 .isInstanceOf(EmailSendException.class)
                 .hasCause(resendError);
 
-        verify(emailLogService).logFailure(eq(event), eq(4), eq(true), eq(resendError));
+        verify(emailLogService).logFailure(eq(event), eq(4), eq(true), eq("resend"), eq(resendError));
     }
 }
