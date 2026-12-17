@@ -8,6 +8,7 @@ import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
 import com.jovanne.email.domain.interfaces.IEmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootConfiguration;
@@ -179,5 +180,25 @@ class EmailStreamConsumerTest {
         );
 
         verify(emailService, times(1)).send(event, 4, true);
+    }
+
+    @Test
+    void shouldPopulateAndCleanMdcDuringMessageProcessing() {
+        EmailEvent event = new EmailEvent("evt-mdc", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        List<String> capturedMdc = new ArrayList<>();
+
+        doAnswer(invocation -> {
+            capturedMdc.add(MDC.get("eventId"));
+            capturedMdc.add(MDC.get("provider"));
+            capturedMdc.add(MDC.get("attempt"));
+            return null;
+        }).when(emailService).send(eq(event), eq(1), eq(false));
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        assertThat(capturedMdc).containsExactly("evt-mdc", "smtp", "1");
+        assertThat(MDC.get("eventId")).isNull();
+        assertThat(MDC.get("provider")).isNull();
+        assertThat(MDC.get("attempt")).isNull();
     }
 }
