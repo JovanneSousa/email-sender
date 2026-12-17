@@ -36,4 +36,6 @@ public interface IEmailMessageRepository {
     List<EmailMessageEvent> findEventsByMessageId(UUID emailMessageId);
 
     EmailMessageEvent saveEvent(EmailMessageEvent event);
+
+    int purgeExpiredBodies(Instant cutoff, Instant now);
 }

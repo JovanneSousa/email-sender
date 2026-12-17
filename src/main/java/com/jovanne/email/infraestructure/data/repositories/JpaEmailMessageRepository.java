@@ -77,6 +77,11 @@ public class JpaEmailMessageRepository implements IEmailMessageRepository {
         return eventRepository.save(event);
     }
 
+    @Override
+    public int purgeExpiredBodies(Instant cutoff, Instant now) {
+        return messageRepository.purgeExpiredBodies(cutoff, now);
+    }
+
     private static Specification<EmailMessage> buildSpec(
             EmailStatus status,
             String toEmail,
