@@ -1,0 +1,183 @@
+package com.jovanne.email.infraestructure.consumer.config;
+
+import com.jovanne.email.application.services.EmailLogService;
+import com.jovanne.email.domain.entities.EmailEvent;
+import com.jovanne.email.domain.enums.EmailType;
+import com.jovanne.email.domain.exceptions.EmailSendException;
+import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
+import com.jovanne.email.domain.interfaces.IEmailService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.stream.binder.test.InputDestination;
+import org.springframework.cloud.stream.binder.test.TestChannelBinderConfiguration;
+import org.springframework.context.annotation.Import;
+import org.springframework.integration.IntegrationMessageHeaderAccessor;
+import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.SubscribableChannel;
+import org.springframework.messaging.support.ErrorMessage;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@SpringBootTest(
+        classes = EmailStreamConsumerTest.TestApp.class,
+        properties = {
+                "spring.cloud.function.definition=processEmail",
+                "spring.cloud.stream.bindings.processEmail-in-0.destination=email.exchange",
+                "spring.cloud.stream.bindings.processEmail-in-0.group=email-service.queue",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts=3",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.back-off-initial-interval=10",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.back-off-multiplier=1.0",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.back-off-max-interval=10",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.default-retryable=true",
+                "spring.cloud.stream.bindings.processEmail-in-0.consumer.retryable-exceptions.com.jovanne.email.domain.exceptions.NonRetryableEmailException=false",
+                "EMAIL_EXCHANGE=email.exchange",
+                "EMAIL_QUEUE=email-service.queue",
+                "EMAIL_ROUTING_KEY=email.send.#",
+                "EMAIL_DLX=email.dlx",
+                "EMAIL_DLQ=email-service.dlq",
+                "EMAIL_DLQ_ROUTING_KEY=email.dlq",
+                "DB_URL=jdbc:postgresql://localhost:5432/test",
+                "DB_USER=test",
+                "DB_PASS=test",
+                "MAIL_HOST=localhost",
+                "MAIL_PORT=25",
+                "MAIL_USERNAME=test",
+                "MAIL_PASSWORD=test",
+                "RABBIT_HOST=localhost",
+                "RABBIT_PORT=5672",
+                "RABBIT_USER=guest",
+                "RABBIT_PASS=guest",
+                "MAIL_PROVIDER=smtp",
+                "DOMAIN_USER=test@example.com",
+                "API_KEY=test-key",
+                "spring.autoconfigure.exclude=" +
+                        "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration," +
+                        "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration," +
+                        "org.springframework.boot.amqp.autoconfigure.RabbitAutoConfiguration," +
+                        "org.springframework.boot.mail.autoconfigure.MailSenderAutoConfiguration"
+        }
+)
+class EmailStreamConsumerTest {
+
+    @SpringBootConfiguration
+    @EnableAutoConfiguration
+    @Import({TestChannelBinderConfiguration.class, EmailStreamConsumer.class})
+    static class TestApp {
+    }
+
+    @Autowired
+    private InputDestination inputDestination;
+
+    @Autowired
+    @Qualifier("errorChannel")
+    private SubscribableChannel errorChannel;
+
+    @MockitoBean
+    private IEmailService emailService;
+
+    @MockitoBean
+    private EmailLogService emailLogService;
+
+    private final List<ErrorMessage> capturedErrors = new ArrayList<>();
+
+    @BeforeEach
+    void resetMocks() {
+        reset(emailService, emailLogService);
+        capturedErrors.clear();
+    }
+
+    @Test
+    void shouldProcessValidMessageOnFirstAttempt() {
+        EmailEvent event = new EmailEvent("evt-1", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        verify(emailService, times(1)).send(event, 1, false);
+    }
+
+    @Test
+    void shouldRetryTransientFailuresAndSucceedOnThirdAttempt() {
+        EmailEvent event = new EmailEvent("evt-2", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        doThrow(new EmailSendException("Erro temporário 1"))
+                .doThrow(new EmailSendException("Erro temporário 2"))
+                .doNothing()
+                .when(emailService).send(eq(event), anyInt(), anyBoolean());
+
+        inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+
+        verify(emailService, times(3)).send(eq(event), anyInt(), anyBoolean());
+    }
+
+    @Test
+    void shouldExhaustMaxAttemptsAndRouteToErrorChannel() {
+        EmailEvent event = new EmailEvent("evt-3", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        doThrow(new EmailSendException("Provedor fora do ar"))
+                .when(emailService).send(eq(event), anyInt(), anyBoolean());
+
+        MessageHandler handler = message -> {
+            if (message instanceof ErrorMessage errorMessage) {
+                capturedErrors.add(errorMessage);
+            }
+        };
+        errorChannel.subscribe(handler);
+        try {
+            inputDestination.send(MessageBuilder.withPayload(event).build(), "email.exchange");
+        } finally {
+            errorChannel.unsubscribe(handler);
+        }
+
+        verify(emailService, times(4)).send(eq(event), anyInt(), anyBoolean());
+        assertThat(capturedErrors).hasSize(1);
+        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(EmailSendException.class);
+    }
+
+    @Test
+    void shouldNotRetryWhenPayloadIsInvalidAndLogFinalFailure() {
+        EmailEvent invalidEvent = new EmailEvent("evt-4", EmailType.RESET, "   ", "Assunto", "Corpo", Map.of());
+
+        MessageHandler handler = message -> {
+            if (message instanceof ErrorMessage errorMessage) {
+                capturedErrors.add(errorMessage);
+            }
+        };
+        errorChannel.subscribe(handler);
+        try {
+            inputDestination.send(MessageBuilder.withPayload(invalidEvent).build(), "email.exchange");
+        } finally {
+            errorChannel.unsubscribe(handler);
+        }
+
+        verify(emailService, never()).send(any(), anyInt(), anyBoolean());
+        verify(emailLogService, times(1)).logFailure(eq(invalidEvent), eq(1), eq(true), any(NonRetryableEmailException.class));
+        assertThat(capturedErrors).hasSize(1);
+        assertThat(capturedErrors.getFirst().getPayload()).hasRootCauseInstanceOf(NonRetryableEmailException.class);
+    }
+
+    @Test
+    void shouldMarkFinalAttemptWhenDeliveryAttemptHeaderReachesMaxAttempts() {
+        EmailEvent event = new EmailEvent("evt-5", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+
+        inputDestination.send(
+                MessageBuilder.withPayload(event)
+                        .setHeader(IntegrationMessageHeaderAccessor.DELIVERY_ATTEMPT, new AtomicInteger(4))
+                        .build(),
+                "email.exchange"
+        );
+
+        verify(emailService, times(1)).send(event, 4, true);
+    }
+}
