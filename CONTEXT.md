@@ -35,11 +35,11 @@ Atua como o **gateway único de envio de e-mails do ecossistema**, abstraindo o 
 | Pacote | Responsabilidade | Arquivos Atuais (`preview`) |
 | :--- | :--- | :--- |
 | `domain/entities` | Modelos de domínio e entidades JPA | `EmailEvent` (record), `EmailSendLog` (`tb_email_log`) |
-| `domain/enums` | Enums de domínio | `EmailStatus` (`SUCCESS`, `DELIVERED`, `FAILED`, `COMPLAINED`, `RETRYING`), `EmailType` *(será removido na Issue #7)* |
-| `domain/exceptions` | Exceções de domínio | `EmailSendException` |
+| `domain/enums` | Enums de domínio | `EmailStatus` (`SUCCESS`, `DELIVERED`, `FAILED`, `COMPLAINED`, `RETRYING`) |
+| `domain/exceptions` | Exceções de domínio | `EmailSendException`, `NonRetryableEmailException` |
 | `domain/interfaces` | Portas/contratos de domínio | `IEmailService`, `IEmailLogRepository` |
-| `application/services` | Orquestração, provedores e persistência de auditoria | `ResendService` (`mail.provider=resend`), `EmailService` (`mail.provider=smtp`), `EmailLogService`, `EmailTemplateService` *(será removido na Issue #7)* |
-| `application/dtos` | DTOs de integração e webhooks | `ResendWebhookEvent`, `Dados`, `ResendEmailRequestDTO` |
+| `application/services` | Orquestração, provedores e persistência de auditoria | `ResendService` (`mail.provider=resend`), `EmailService` (`mail.provider=smtp`), `EmailLogService` |
+| `application/dtos` | DTOs de integração e webhooks | `ResendWebhookEvent`, `Dados` |
 | `infraestructure/consumer/config` | Binding funcional Spring Cloud Stream | `EmailStreamConsumer` (`@Bean Consumer<Message<EmailEvent>> processEmail()`) |
 | `infraestructure/data/repositories` | Adaptadores JPA / PostgreSQL | `IEmailSendLogRepository`, `JpaEmailLogRepository` |
 | `infraestructure/http/controllers` | Endpoints HTTP internos/admin | `EmailController` (`GET /email/health`) |
@@ -97,11 +97,8 @@ Ao implementar novas features ou refactors, siga rigorosamente as decisões cons
 
 > Os itens abaixo estão mapeados nas issues abertas e devem ser considerados antes de qualquer deploy:
 
-- **[CRÍTICO — Issue #5] Exceções engolidas em `EmailService` e `ResendService`:** O `catch` atual não relança `EmailSendException`, fazendo o Spring Cloud Stream enviar `ACK` mesmo em erro (retry e DLQ inativos até o fix da #5).
-- **[ALTO — Issue #7] Templates inexistentes em `EmailTemplateService`:** Apenas `EmailTemplate.html` existe em `src/main/resources/templates/`, mas o `switch` referencia `GenericTemplate.html` e `WelcomeTemplate.html` (erro em runtime). Além disso, `EmailTemplate.html` possui texto hardcoded de `AuthSystem`.
 - **[ALTO — Issue #8] Sem idempotência e sem validação de webhook:** Reentregas RabbitMQ podem duplicar envios e `POST /webhooks/resend` não valida assinatura Svix.
 - **[MÉDIO — Issue #8] `ddl-auto: update`, `show-sql: true` e fuso `GMT-4`:** Substituir por Flyway (`validate`), desligar `show-sql` fora de `dev` e padronizar UTC.
-- **[BAIXO — Issue #5] Porta no `Dockerfile`:** `Dockerfile` declara `EXPOSE 8080`, mas `application.yml` usa `server.port: 8083`.
 
 ---
 
