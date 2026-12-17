@@ -67,6 +67,11 @@ spring:
             enable: true
   application:
     name: email
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URL:http://localhost:5000/jwks}
   rabbitmq:
     host: ${RABBIT_HOST}
     port: ${RABBIT_PORT}
@@ -99,3 +104,6 @@ resend:
     key: ${API_KEY}
   webhook:
     secret: ${RESEND_WEBHOOK_SECRET:}
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
