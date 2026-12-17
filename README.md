@@ -82,7 +82,7 @@ MAIL_PASSWORD=senha
 # Compilar e rodar testes
 .\mvnw.cmd clean test
 
-# Executar a aplicação (porta padrão 8083)
+# Executar a aplicação (porta padrão 8080)
 .\mvnw.cmd spring-boot:run
 
 # Build Docker
@@ -90,11 +90,11 @@ docker build -t email-sender .
 ```
 
 ### Endpoints Principais
-- **Health (App):** `GET http://localhost:8083/email/health`
-- **Health (Actuator):** `GET http://localhost:8083/actuator/health`
-- **Métricas Prometheus:** `GET http://localhost:8083/actuator/prometheus`
-- **Swagger UI:** `http://localhost:8083/swagger-ui.html`
-- **Webhook Resend:** `POST http://localhost:8083/webhooks/resend`
+- **Health (App):** `GET http://localhost:8080/email/health`
+- **Health (Actuator):** `GET http://localhost:8080/actuator/health`
+- **Métricas Prometheus:** `GET http://localhost:8080/actuator/prometheus`
+- **Swagger UI:** `http://localhost:8080/swagger-ui.html`
+- **Webhook Resend:** `POST http://localhost:8080/webhooks/resend`
 
 ---
 

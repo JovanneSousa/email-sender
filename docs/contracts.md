@@ -20,9 +20,9 @@ A regra de arquitetura adotada no ecossistema é:
 
 ---
 
-## 2. Contrato Alvo do Evento — `EmailEvent` v1.0 (Pure Relay — Issue #7)
+## 2. Contrato Ativo do Evento — `EmailEvent` v1.0 (Pure Relay)
 
-> **Decisão Arquitetural:** O `email-sender` opera no modelo **Pure Relay** — ele não renderiza templates específicos de sistemas consumidores. Cada produtor envia o HTML pronto (`htmlBody`) e opcionalmente a versão texto puro (`textBody`).
+> **Decisão Arquitetural:** O `email-sender` opera no modelo **Pure Relay** — ele não renderiza templates específicos de sistemas consumidores. Cada produtor envia o HTML pronto (`htmlBody`) e opcionalmente `textBody`, `fromName` e `replyTo`.
 
 ### Schema JSON (`content-type: application/json`)
 
@@ -35,6 +35,8 @@ A regra de arquitetura adotada no ecossistema é:
   "subject": "Redefinição de Senha",
   "htmlBody": "<h1>Olá, Jovane</h1><p>Clique no link para redefinir sua senha...</p>",
   "textBody": "Olá, Jovane. Acesse o link para redefinir sua senha...",
+  "fromName": "AuthSystem",
+  "replyTo": "suporte@exemplo.com",
   "sensitive": true,
   "metadata": {
     "userId": "123",
@@ -47,34 +49,19 @@ A regra de arquitetura adotada no ecossistema é:
 
 | Campo | Tipo | Obrigatório | Regra / Finalidade |
 | :--- | :--- | :---: | :--- |
-| `eventId` | `string` (UUID) | **Sim** | Chave única de **idempotência** e rastreabilidade (MDC/Loki + `UNIQUE(event_id)` no PostgreSQL). Reentregas com o mesmo `eventId` já enviado não disparam segundo e-mail. |
+| `eventId` | `string` (UUID) | **Sim** | Chave única de **idempotência** e rastreabilidade (MDC/Loki + `UNIQUE(event_id)` no PostgreSQL). |
 | `schemaVersion` | `string` | **Sim** | Versão do contrato (ex.: `"1.0"`). |
-| `sourceService` | `string` | **Sim** | Identificador do sistema produtor (ex.: `auth-api`, `fin-api`, `smart-api`). Usado em logs (Loki), filtros da UI e métricas. |
-| `to` | `string` (e-mail) | **Sim** | Endereço do destinatário (validado com `@Email`). |
+| `sourceService` | `string` | **Sim** | Identificador do sistema produtor (ex.: `auth-api`, `fin-api`, `smart-api`). Usado em logs (MDC/Loki), filtros da UI e métricas. |
+| `to` | `string` (e-mail) | **Sim** | Endereço único do destinatário (validado via `@Email`). Garante rastreamento 1:1 no banco e webhooks. |
 | `subject` | `string` | **Sim** | Assunto do e-mail. |
 | `htmlBody` | `string` | **Sim** | Conteúdo HTML completo pronto para envio. |
-| `textBody` | `string` | Não | Alternativa em texto puro (fallback para clientes que não renderizam HTML). |
-| `sensitive` | `boolean` | **Sim** (default `false`) | Se `true` (ex.: reset de senha, códigos 2FA/OTP), o `email-sender` **não persiste** `htmlBody` no PostgreSQL, impedindo visualização do conteúdo e reenvio manual pela futura interface administrativa. |
+| `textBody` | `string` | Não | Alternativa em texto puro (`multipart/alternative` no SMTP e campo `text` no Resend). |
+| `fromName` | `string` | Não | Nome de exibição do remetente (ex.: `"FinControl"` -> `"FinControl <noreply@seudominio.com>"`). Fallback: `"Email Service"`. O domínio verificado permanece fixo no `email-sender`. |
+| `replyTo` | `string` (e-mail) | Não | Endereço opcional de resposta (validado via `@Email` quando preenchido). |
+| `sensitive` | `boolean` | **Sim** (default `false`) | Se `true` (ex.: reset de senha, códigos 2FA/OTP), o `email-sender` **não persiste** `htmlBody` no PostgreSQL (Issue #8), impedindo visualização do corpo e reenvio manual pela futura UI. |
 | `metadata` | `object` (`Map<String, Object>`) | Não | Metadados auxiliares livres (sem dados sensíveis) para auditoria e correlação. |
 
----
-
-## 3. Contrato Legado (Em Remoção na Issue #7)
-
-> **Atenção:** Este é o contrato presente no código atual antes da conclusão da **Issue #7**. Não adote este formato em novos sistemas produtores.
-
-```json
-{
-  "eventId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-  "type": "RESET",
-  "to": "usuario@exemplo.com",
-  "subject": "Redefinição de Senha",
-  "body": "Seu link de acesso é...",
-  "metadata": {
-    "userId": "123"
-  }
-}
-```
+> **Validação:** Payloads que violarem qualquer regra do Bean Validation (`@NotBlank`, `@Email`) lançam `NonRetryableEmailException`, registram status `FAILED` e seguem direto para a DLQ sem retry.
 
 ---
 

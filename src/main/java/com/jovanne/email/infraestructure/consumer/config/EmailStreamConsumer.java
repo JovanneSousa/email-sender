@@ -4,6 +4,8 @@ import com.jovanne.email.application.services.EmailLogService;
 import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
 import com.jovanne.email.domain.interfaces.IEmailService;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,29 +15,35 @@ import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.messaging.Message;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Configuration
 public class EmailStreamConsumer {
 
     private static final String MDC_EVENT_ID = "eventId";
+    private static final String MDC_SOURCE_SERVICE = "sourceService";
     private static final String MDC_PROVIDER = "provider";
     private static final String MDC_ATTEMPT = "attempt";
 
     private final IEmailService service;
     private final EmailLogService emailLogService;
+    private final Validator validator;
     private final int totalAttempts;
     private final String mailProvider;
 
     public EmailStreamConsumer(
             IEmailService service,
             EmailLogService emailLogService,
+            Validator validator,
             @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries,
             @Value("${mail.provider:unknown}") String mailProvider) {
         this.service = service;
         this.emailLogService = emailLogService;
+        this.validator = validator;
         this.totalAttempts = Math.max(1, maxRetries + 1);
         this.mailProvider = mailProvider;
     }
@@ -50,7 +58,11 @@ public class EmailStreamConsumer {
                     .map(AtomicInteger::get)
                     .orElse(1);
 
+            String sourceService = event != null && event.sourceService() != null && !event.sourceService().isBlank()
+                    ? event.sourceService()
+                    : "unknown";
             MDC.put(MDC_EVENT_ID, event != null && event.eventId() != null ? event.eventId() : "null");
+            MDC.put(MDC_SOURCE_SERVICE, sourceService);
             MDC.put(MDC_PROVIDER, mailProvider);
             MDC.put(MDC_ATTEMPT, String.valueOf(attempt));
 
@@ -61,6 +73,7 @@ public class EmailStreamConsumer {
                 service.send(event, attempt, isFinalAttempt);
             } finally {
                 MDC.remove(MDC_EVENT_ID);
+                MDC.remove(MDC_SOURCE_SERVICE);
                 MDC.remove(MDC_PROVIDER);
                 MDC.remove(MDC_ATTEMPT);
             }
@@ -73,15 +86,18 @@ public class EmailStreamConsumer {
             log.error("Mensagem inválida recebida no consumer (sem retry) | attempt={}", attempt, ex);
             throw ex;
         }
-        if (event.to() == null || event.to().isBlank()) {
-            NonRetryableEmailException ex = new NonRetryableEmailException("Destinatário (to) obrigatório não informado.");
-            log.error("Payload inválido (sem retry) | eventId={} | attempt={}", event.eventId(), attempt, ex);
-            emailLogService.logFailure(event, attempt, true, ex);
-            throw ex;
-        }
-        if (event.subject() == null || event.subject().isBlank()) {
-            NonRetryableEmailException ex = new NonRetryableEmailException("Assunto (subject) obrigatório não informado.");
-            log.error("Payload inválido (sem retry) | eventId={} | to={} | attempt={}", event.eventId(), event.to(), attempt, ex);
+
+        Set<ConstraintViolation<EmailEvent>> violations = validator.validate(event);
+        if (!violations.isEmpty()) {
+            String details = violations.stream()
+                    .map(ConstraintViolation::getMessage)
+                    .sorted()
+                    .collect(Collectors.joining("; "));
+            NonRetryableEmailException ex = new NonRetryableEmailException("Payload EmailEvent inválido: " + details);
+            log.error(
+                    "Payload inválido (sem retry) | eventId={} | sourceService={} | attempt={} | violations={}",
+                    event.eventId(), event.sourceService(), attempt, details
+            );
             emailLogService.logFailure(event, attempt, true, ex);
             throw ex;
         }

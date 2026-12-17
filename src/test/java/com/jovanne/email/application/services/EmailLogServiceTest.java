@@ -3,7 +3,6 @@ package com.jovanne.email.application.services;
 import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.entities.EmailSendLog;
 import com.jovanne.email.domain.enums.EmailStatus;
-import com.jovanne.email.domain.enums.EmailType;
 import com.jovanne.email.domain.interfaces.IEmailLogRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +27,7 @@ class EmailLogServiceTest {
 
     @Test
     void shouldPersistRetryingStatusOnIntermediateFailure() {
-        EmailEvent event = new EmailEvent("evt-1", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        EmailEvent event = validEvent("evt-1");
 
         emailLogService.logFailure(event, 2, false, new RuntimeException("SMTP timeout"));
 
@@ -45,7 +44,7 @@ class EmailLogServiceTest {
 
     @Test
     void shouldPersistFailedStatusOnFinalFailure() {
-        EmailEvent event = new EmailEvent("evt-2", EmailType.RESET, "user@example.com", "Assunto", "Corpo", Map.of());
+        EmailEvent event = validEvent("evt-2");
 
         emailLogService.logFailure(event, 4, true, new RuntimeException("Falha definitiva"));
 
@@ -56,5 +55,12 @@ class EmailLogServiceTest {
         assertThat(saved.getStatus()).isEqualTo(EmailStatus.FAILED);
         assertThat(saved.getAttempt()).isEqualTo(4);
         assertThat(saved.getErrorMessage()).isEqualTo("Falha definitiva");
+    }
+
+    private static EmailEvent validEvent(String eventId) {
+        return new EmailEvent(
+                eventId, "1.0", "auth-api", "user@example.com",
+                "Assunto", "<p>Corpo</p>", "Corpo", "AuthSystem", null, false, Map.of()
+        );
     }
 }
