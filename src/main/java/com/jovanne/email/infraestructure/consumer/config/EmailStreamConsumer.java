@@ -5,6 +5,7 @@ import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
 import com.jovanne.email.domain.interfaces.IEmailService;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,17 +20,24 @@ import java.util.function.Consumer;
 @Configuration
 public class EmailStreamConsumer {
 
+    private static final String MDC_EVENT_ID = "eventId";
+    private static final String MDC_PROVIDER = "provider";
+    private static final String MDC_ATTEMPT = "attempt";
+
     private final IEmailService service;
     private final EmailLogService emailLogService;
     private final int totalAttempts;
+    private final String mailProvider;
 
     public EmailStreamConsumer(
             IEmailService service,
             EmailLogService emailLogService,
-            @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries) {
+            @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries,
+            @Value("${mail.provider:unknown}") String mailProvider) {
         this.service = service;
         this.emailLogService = emailLogService;
         this.totalAttempts = Math.max(1, maxRetries + 1);
+        this.mailProvider = mailProvider;
     }
 
     @Bean
@@ -42,10 +50,20 @@ public class EmailStreamConsumer {
                     .map(AtomicInteger::get)
                     .orElse(1);
 
-            validatePayload(event, attempt);
+            MDC.put(MDC_EVENT_ID, event != null && event.eventId() != null ? event.eventId() : "null");
+            MDC.put(MDC_PROVIDER, mailProvider);
+            MDC.put(MDC_ATTEMPT, String.valueOf(attempt));
 
-            boolean isFinalAttempt = attempt >= totalAttempts;
-            service.send(event, attempt, isFinalAttempt);
+            try {
+                validatePayload(event, attempt);
+
+                boolean isFinalAttempt = attempt >= totalAttempts;
+                service.send(event, attempt, isFinalAttempt);
+            } finally {
+                MDC.remove(MDC_EVENT_ID);
+                MDC.remove(MDC_PROVIDER);
+                MDC.remove(MDC_ATTEMPT);
+            }
         };
     }
 
