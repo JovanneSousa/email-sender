@@ -1,6 +1,7 @@
 package com.jovanne.email.infraestructure.consumer.config;
 
 import com.jovanne.email.application.services.EmailLogService;
+import com.jovanne.email.application.services.EmailSuppressionService;
 import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.exceptions.NonRetryableEmailException;
 import com.jovanne.email.domain.interfaces.IEmailService;
@@ -31,6 +32,7 @@ public class EmailStreamConsumer {
 
     private final IEmailService service;
     private final EmailLogService emailLogService;
+    private final EmailSuppressionService suppressionService;
     private final Validator validator;
     private final int totalAttempts;
     private final String mailProvider;
@@ -38,11 +40,13 @@ public class EmailStreamConsumer {
     public EmailStreamConsumer(
             IEmailService service,
             EmailLogService emailLogService,
+            EmailSuppressionService suppressionService,
             Validator validator,
             @Value("${spring.cloud.stream.bindings.processEmail-in-0.consumer.max-attempts:3}") int maxRetries,
             @Value("${mail.provider:unknown}") String mailProvider) {
         this.service = service;
         this.emailLogService = emailLogService;
+        this.suppressionService = suppressionService;
         this.validator = validator;
         this.totalAttempts = Math.max(1, maxRetries + 1);
         this.mailProvider = mailProvider;
@@ -74,6 +78,15 @@ public class EmailStreamConsumer {
                             "Evento duplicado ignorado por idempotência | eventId={} | sourceService={}",
                             event.eventId(), event.sourceService()
                     );
+                    return;
+                }
+
+                if (suppressionService.isSuppressed(event.to())) {
+                    log.warn(
+                            "Envio bloqueado: destinatário na suppression list | eventId={} | sourceService={} | to={}",
+                            event.eventId(), event.sourceService(), event.to()
+                    );
+                    emailLogService.logSuppressed(event, mailProvider);
                     return;
                 }
 

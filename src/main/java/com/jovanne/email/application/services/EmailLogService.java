@@ -5,6 +5,7 @@ import com.jovanne.email.domain.entities.EmailEvent;
 import com.jovanne.email.domain.entities.EmailMessage;
 import com.jovanne.email.domain.entities.EmailMessageEvent;
 import com.jovanne.email.domain.enums.EmailStatus;
+import com.jovanne.email.domain.enums.SuppressionReason;
 import com.jovanne.email.domain.interfaces.IEmailMessageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ import java.util.Optional;
 public class EmailLogService {
 
     private final IEmailMessageRepository repository;
+    private final EmailSuppressionService suppressionService;
 
     public boolean isAlreadySent(String eventId) {
         if (eventId == null || eventId.isBlank()) {
@@ -56,6 +58,22 @@ public class EmailLogService {
                 status.name(),
                 attempt,
                 errorMessage,
+                null,
+                null,
+                now
+        ));
+    }
+
+    @Transactional
+    public void logSuppressed(EmailEvent event, String provider) {
+        Instant now = Instant.now();
+        String reason = "Destinatário presente na suppression list";
+        EmailMessage message = upsertMessage(event, provider, EmailStatus.SUPPRESSED, 0, reason, null, now);
+        repository.saveEvent(new EmailMessageEvent(
+                message,
+                EmailStatus.SUPPRESSED.name(),
+                0,
+                reason,
                 null,
                 null,
                 now
@@ -103,6 +121,12 @@ public class EmailLogService {
                 rawPayload,
                 now
         ));
+
+        if (newStatus == EmailStatus.COMPLAINED) {
+            suppressionService.suppressIfAbsent(message.getToEmail(), SuppressionReason.COMPLAINT, event.data().reason(), svixId);
+        } else if (newStatus == EmailStatus.BOUNCED && suppressionService.shouldSuppressBounce(event.data().bounce_type())) {
+            suppressionService.suppressIfAbsent(message.getToEmail(), SuppressionReason.HARD_BOUNCE, event.data().reason(), svixId);
+        }
         return true;
     }
 
