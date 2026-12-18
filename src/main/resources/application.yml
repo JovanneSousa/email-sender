@@ -1,17 +1,59 @@
 spring:
+  cloud:
+    function:
+      definition: processEmail
+    stream:
+      bindings:
+        processEmail-in-0:
+          destination: ${EMAIL_EXCHANGE}
+          group: ${EMAIL_QUEUE} # Com queue-name-group-only=true, cria a fila durável exatamente com o nome de ${EMAIL_QUEUE}
+          content-type: application/json
+          consumer:
+            concurrency: ${EMAIL_CONSUMER_CONCURRENCY:3}
+            max-attempts: ${EMAIL_MAX_ATTEMPTS:3} # Spring Cloud 2025.1 / Spring 7: 1 tentativa inicial + 3 retries = 4 execuções totais
+            back-off-initial-interval: 5000
+            back-off-multiplier: 2.0
+            back-off-max-interval: 30000
+            default-retryable: true
+            retryable-exceptions:
+              com.jovanne.email.domain.exceptions.NonRetryableEmailException: false
+      rabbit:
+        binder:
+          observation-enabled: true
+        bindings:
+          processEmail-in-0:
+            consumer:
+              exchange-type: topic
+              queue-name-group-only: true
+              binding-routing-key: ${EMAIL_ROUTING_KEY:email.send.#}
+              prefetch: ${EMAIL_CONSUMER_PREFETCH:1}
+              auto-bind-dlq: true
+              dead-letter-exchange: ${EMAIL_DLX}
+              dead-letter-queue-name: ${EMAIL_DLQ}
+              dead-letter-routing-key: ${EMAIL_DLQ_ROUTING_KEY}
+              republish-to-dlq: true
+
   datasource:
     url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASS}
     driver-class-name: org.postgresql.Driver
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
+
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: ${JPA_SHOW_SQL:false}
     properties:
       hibernate:
         format_sql: true
     database-platform: org.hibernate.dialect.PostgreSQLDialect
+
   mail:
     host: ${MAIL_HOST}
     port: ${MAIL_PORT}
@@ -26,43 +68,49 @@ spring:
             enable: true
   application:
     name: email
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URL:http://localhost:5000/jwks}
   rabbitmq:
     host: ${RABBIT_HOST}
     port: ${RABBIT_PORT}
     username: ${RABBIT_USER}
     password: ${RABBIT_PASS}
-    virtual-host: ${RABBIT_VH}
+    virtual-host: ${RABBIT_VH:/}
     ssl:
       enabled: false
-rabbit:
-  host: ${RABBIT_HOST}
-  port: ${RABBIT_PORT}
-  user: ${RABBIT_USER}
-  pass: ${RABBIT_PASS}
 
-  email-queue: ${EMAIL_QUEUE}
-  email-retry-queue: ${EMAIL_RETRY_QUEUE}
-  email-dlq: ${EMAIL_DLQ}
-
-  email-exchange: ${EMAIL_EXCHANGE}
-  email-retry-exchange: ${EMAIL_RETRY_EXCHANGE}
-  email-dlx: ${EMAIL_DLX}
-
-  email-routing-key: ${EMAIL_ROUTING_KEY}
-  email-retry-routing-key: ${EMAIL_RETRY_ROUTING_KEY}
-  email-dlq-routing-key: ${EMAIL_DLQ_ROUTING_KEY}
+loki:
+  url: ${LOKI_URL:}
+  username: ${LOKI_USERNAME:}
+  password: ${LOKI_PASSWORD:}
+  env: ${LOKI_ENV:}
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
 
-server:
-  port: 8083
 mail:
   provider: ${MAIL_PROVIDER}
 resend:
   api:
     domain: ${DOMAIN_USER}
     key: ${API_KEY}
+  webhook:
+    secret: ${RESEND_WEBHOOK_SECRET:}
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+
+email:
+  retention:
+    enabled: ${EMAIL_RETENTION_ENABLED:true}
+    days: ${EMAIL_RETENTION_DAYS:30}
+    cron: ${EMAIL_RETENTION_CRON:0 0 3 * * *}
