@@ -11,16 +11,10 @@
         </encoder>
     </appender>
 
-    <springProfile name="loki-enabled">
+    <springProfile name="loki-enabled &amp; !loki-auth">
         <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
             <http>
                 <url>${LOKI_PUSH_URL}</url>
-                <springProfile name="loki-auth">
-                    <auth>
-                        <username>${LOKI_USERNAME}</username>
-                        <password>${LOKI_PASSWORD}</password>
-                    </auth>
-                </springProfile>
                 <connectionTimeoutMs>10000</connectionTimeoutMs>
                 <requestTimeoutMs>10000</requestTimeoutMs>
             </http>
@@ -31,12 +25,43 @@
                 <timeoutMs>5000</timeoutMs>
             </batch>
 
-            <format>
-                <label>
-                    <pattern>app=email-sender,env=${LOKI_ENV},level=%level</pattern>
-                </label>
-                <message class="com.github.loki4j.logback.JsonLayout"/>
-            </format>
+            <labels>
+                app = email-sender
+                env = ${LOKI_ENV}
+                level = %level
+            </labels>
+
+            <message class="com.github.loki4j.logback.JsonLayout"/>
+
+            <verbose>false</verbose>
+        </appender>
+    </springProfile>
+
+    <springProfile name="loki-enabled &amp; loki-auth">
+        <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
+            <http>
+                <url>${LOKI_PUSH_URL}</url>
+                <auth>
+                    <username>${LOKI_USERNAME}</username>
+                    <password>${LOKI_PASSWORD}</password>
+                </auth>
+                <connectionTimeoutMs>10000</connectionTimeoutMs>
+                <requestTimeoutMs>10000</requestTimeoutMs>
+            </http>
+
+            <batch>
+                <maxItems>100</maxItems>
+                <maxBytes>65536</maxBytes>
+                <timeoutMs>5000</timeoutMs>
+            </batch>
+
+            <labels>
+                app = email-sender
+                env = ${LOKI_ENV}
+                level = %level
+            </labels>
+
+            <message class="com.github.loki4j.logback.JsonLayout"/>
 
             <verbose>false</verbose>
         </appender>
@@ -45,10 +70,16 @@
     <logger name="org.hibernate.SQL" level="WARN"/>
     <logger name="org.springframework.amqp" level="WARN"/>
 
-    <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-        <springProfile name="loki-enabled">
+    <springProfile name="!loki-enabled">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="loki-enabled">
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
             <appender-ref ref="LOKI"/>
-        </springProfile>
-    </root>
+        </root>
+    </springProfile>
 </configuration>
